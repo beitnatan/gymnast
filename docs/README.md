@@ -13,13 +13,14 @@ documents record an intended shape that nothing implements yet;
 | [`ir-contract-deltas.md`](ir-contract-deltas.md) | Binding | Authoritative description of the IR's shape and its documented known limitations. Port consumers against this file, never against stale goldens. |
 | [`surface-v0.2-design.md`](surface-v0.2-design.md) | Design → implemented | How the three v0.2 surface features follow from the maintenance probes, and what their substitution semantics guarantee. Phase 10 implements it. |
 | [`shared-domains-design.md`](shared-domains-design.md) | Design | Shared domain compilation units and gRPC/OpenAPI interop projections for cross-application communication. Nothing implements this; it is the source an execution plan derives from. |
+| [`rust-port-plan-phase11.md`](rust-port-plan-phase11.md) | Design | Phase 11: evaluating acceptance `must` assertions as executable oracles (issue #47). Proposed; open items need a human decision. |
 
 ## Records
 
 | Document | Kind | Subject |
 |---|---|---|
 | [`change-study.md`](change-study.md) | Record | What five common maintenance changes cost across the example corpus, with the pipeline's response measured at every stage. The v0.2 flexibility requirements derive from it. |
-| `rust-port-plan*.md` (ten files) | Record | The execution plans behind Rust port phases 1–10. Every phase is complete and gate-accepted, so these are history: open one only to find out why a phase has the shape it does. Gate regression tests live in `rust/tests/gate*_regression_test.rs`. |
+| `rust-port-plan*.md` (ten files) | Record | The execution plans behind Rust port phases 1–10 (ten files; phase 11 is listed above). Every listed phase is complete and gate-accepted, so these are history: open one only to find out why a phase has the shape it does. Gate regression tests live in `rust/tests/gate*_regression_test.rs`. |
 
 ## Reading order
 
