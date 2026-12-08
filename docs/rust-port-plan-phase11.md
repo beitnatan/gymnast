@@ -32,7 +32,7 @@ Verified against the code:
 | # | Question | Decision |
 |---|---|---|
 | D1 | Read and helper operations (`query_tasks`, `invite_distinct`, `repeat`, `reply_to`, `valid_tweet`) have no reference behavior. | Observations that depend on them are `Unknown(NoReferenceBehavior)` → `indeterminate`. Never `Holds`, never fabricated `Fails`. Read semantics in the transition calculus is a **separate follow-up issue**. |
-| D2 | Can authorization failures be derived in the baseline? | Yes. `transition.rs` models `requires` preconditions and `fails` clauses with `:when` guards (`transition.rs:31-34, 593-680`); `fails_with E` holds iff the first matching failure clause names `E`. |
+| D2 | Can authorization failures be derived in the baseline? | Only when the guard is decidable. `forbidden` (`examples/todo.gym:78`) is `fails forbidden when not may_edit_list(...)`; `may_edit_list` is an uninterpreted call, which `eval_predicate3` (`transition.rs:295-396`) evaluates to `Unknown`, so the failure clause does not match and the step *succeeds* with a symbolic basis (`todo-verify.sexpr`, `viewer_cannot_mutate`). Therefore `fails_with E` is: **Holds** iff the matched failure clause names `E` with a non-symbolic basis; **Fails** iff the outcome is decisive and differs (`(precondition-failed)` never matches `fails_with E`; observed is reported); **Unknown(UninterpretedPredicate)** whenever the outcome rests on a symbolic basis. Most of the 24 `fails_with` oracles in the corpus will be Unknown. |
 | D3 | Meaning of `equivalent` / `contains_equivalent`. | **Open.** Provisional: canonical-print equality of the two values (`Sexpr::print`). Insensitivity to generated id/version fields is NOT assumed; it is an open item for the gate (section 7). |
 | D4 | Unknown assertion heads. | A head outside the known set is rejected at check time with a new coded diagnostic, **E212** (E207/E208 are unused but left unreserved here). Known-but-non-executable heads become `Unknown(...)` → `indeterminate`. S1 must prove every head in `examples/*.gym` is in the known set. |
 | D5 | `must` as a first-class IR node? | No. Source linking is at obligation level: the obligation id plus the acceptance node's semantic ID and clause index. `todo-ir`, `todo-plan`, `todo-prompts`, `todo-results` stay byte-identical; S5 asserts it. |
@@ -57,7 +57,7 @@ pub enum Assertion {
 }
 pub enum UnsupportedReason {
     NeedsConcurrency, NeedsFaultInjection, NeedsTemporal,
-    NeedsQuantifier, NoReferenceBehavior,
+    NeedsQuantifier, NoReferenceBehavior, UninterpretedPredicate,
 }
 pub enum OracleVerdict { Holds, Fails { expected: Sexpr, observed: Sexpr }, Unknown(UnsupportedReason) }
 ```
@@ -77,6 +77,8 @@ the existing `TraceStep` (`transition.rs:566-585`): `result` and
 - concurrency / fault obligations that carry a `must`: `skipped` →
   `indeterminate` (reason code in a new diagnostic, next free `I60x`).
   Coverage and model obligations with no `must` stay `skipped`.
+  Constraint (workload) `must` obligations also stay `skipped`: out of
+  scope for #47, listed as follow-up (open item Q6).
 - Each result gains an `(oracles ...)` field after `diagnostics`, in
   declared order: id, source link, canonical assertion, verdict,
   expected, observed, reason.
@@ -91,10 +93,11 @@ compile tree's `evidence-bundle.sexpr` is diffed against it,
 `todo-plan`, `todo-prompts`, `todo-results`. Every regeneration is
 named in its commit message (CLAUDE.md rule).
 
-Expected adequacy effect under D1: kills require the baseline to be
-not-`failed`, so only mutants an oracle can kill against a `Holds`
-baseline die. Whether any of the five do is measured in S5, not
-assumed; `pass nil` may remain.
+Expected adequacy effect: likely `pass nil` with zero kills on todo
+(most oracles are Unknown under D1/D2). The gain is visibility and a
+correct `hold`, not mutant kills. Kills require a non-`failed` baseline
+and an oracle that can `Fail` against a mutant; whether any of the five
+do is measured in S5, not assumed.
 
 ## 6. Stages
 
@@ -104,8 +107,8 @@ The integrator verifies build, fmt and tests before cherry-picking.
 
 | Stage | Content |
 |---|---|
-| S1 | Oracle tests (red): `assertion_oracle_test.rs` — parse totality, every corpus form parses, truth tables with `Unknown`, expected/observed, determinism, corpus heads ⊆ known set. |
-| S2 | Implement `assertion.rs`; export from `lib.rs`. No `verify.rs` change. |
+| S1 | A **stub** `rust/src/assertion.rs` (the real types above; total functions that return `Unknown`) exported from `lib.rs`, plus red oracle tests `assertion_oracle_test.rs` that compile and fail at runtime: parse totality, every corpus form parses, truth tables with `Unknown`, expected/observed, determinism, corpus heads ⊆ known set. While Q3 is open, `Equivalent`/`ContainsEquivalent` oracles pin parse and determinism only. |
+| S2 | Implement `assertion.rs` over the S1 stub. No `verify.rs` change. |
 | S3 | Oracle tests (red): property `fails_with` / `succeeds` on hand-built IRs; scenario `then` evaluated; must-bearing concurrency/fault → `indeterminate`; unknown head → E212; `(oracles ...)` order. |
 | S4 | Wire `verify.rs` and `check.rs`; existing goldens go red here, as expected. |
 | S5 | Update golden-owning tests; regenerate `todo-verify`, `todo-bundle`, `todo-adequacy`; assert the four other goldens are byte-identical; record the measured adequacy result. |
@@ -122,6 +125,8 @@ The integrator verifies build, fmt and tests before cherry-picking.
   becoming permanently `indeterminate` (so no example can `promote`
   until runtime evidence exists) is the intended outcome. The issue says
   promotion must go to `hold`.
+- **Q6** — constraint (workload) `must` obligations stay `skipped` and
+  are listed as follow-up; confirm.
 - Granularity of the source link: obligation id plus clause index (D5)
   versus a real span.
 
