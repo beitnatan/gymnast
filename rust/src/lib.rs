@@ -2,6 +2,7 @@
 
 pub mod adequacy;
 pub mod assembly;
+pub mod assertion;
 pub mod ast;
 pub mod cache;
 pub mod candidate;
