@@ -20,7 +20,7 @@ documents record an intended shape that nothing implements yet;
 | Document | Kind | Subject |
 |---|---|---|
 | [`change-study.md`](change-study.md) | Record | What five common maintenance changes cost across the example corpus, with the pipeline's response measured at every stage. The v0.2 flexibility requirements derive from it. |
-| `rust-port-plan*.md` (ten files; phase 11 is listed above) | Record | The execution plans behind Rust port phases 1–10. Every phase is complete and gate-accepted, so these are history: open one only to find out why a phase has the shape it does. Gate regression tests live in `rust/tests/gate*_regression_test.rs`. |
+| `rust-port-plan*.md` (ten files) | Record | The execution plans behind Rust port phases 1–10 (ten files; phase 11 is listed above). Every listed phase is complete and gate-accepted, so these are history: open one only to find out why a phase has the shape it does. Gate regression tests live in `rust/tests/gate*_regression_test.rs`. |
 
 ## Reading order
 
