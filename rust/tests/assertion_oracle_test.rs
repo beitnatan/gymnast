@@ -631,3 +631,63 @@ fn unsupported_assertion_evaluates_to_its_own_reason() {
         assert_eq!(ev(&Assertion::Unsupported(r)), OracleVerdict::Unknown(r));
     }
 }
+
+// ---- S2b: design note D3 / D7 (integrator-authored, decided Q3) ----
+
+#[test]
+fn d3_equivalent_ignores_observed_only_fields() {
+    let expected = rd("((title \"a\") (due 3))");
+    let observed = rd("((id 7) (title \"a\") (due 3) (version 1))");
+    assert_eq!(equivalent_values(&observed, &expected), Some(true));
+}
+
+#[test]
+fn d3_equivalent_fails_on_differing_or_missing_field() {
+    let expected = rd("((title \"a\") (due 3))");
+    assert_eq!(
+        equivalent_values(&rd("((id 7) (title \"b\") (due 3))"), &expected),
+        Some(false)
+    );
+    assert_eq!(
+        equivalent_values(&rd("((id 7) (title \"a\"))"), &expected),
+        Some(false)
+    );
+}
+
+#[test]
+fn d3_equivalent_is_undecidable_for_non_ground_or_non_record_expected() {
+    let observed = rd("((id 7) (title \"a\"))");
+    assert_eq!(equivalent_values(&observed, &sym("task")), None);
+    assert_eq!(equivalent_values(&observed, &rd("((title task))")), None);
+    assert_eq!(equivalent_values(&observed, &rd("()")), None);
+    assert_eq!(equivalent_values(&observed, &Sexpr::Int(1)), None);
+}
+
+#[test]
+fn d7_result_containing_a_bound_name_is_unknown() {
+    let a = Assertion::Equivalent {
+        left: Operand::Result,
+        right: Operand::Result,
+    };
+    let mut o = obs("(succeeded)", Basis::Checked);
+    o.result = sym("task");
+    assert!(matches!(
+        evaluate(&a, &o),
+        OracleVerdict::Unknown(UnsupportedReason::UninterpretedPredicate)
+    ));
+}
+
+#[test]
+fn d3_contains_equivalent_never_matches_substrings() {
+    let a = Assertion::ContainsEquivalent {
+        subject: Operand::Str("hello world".into()),
+        item: Operand::Str("world".into()),
+    };
+    let o = obs("(succeeded)", Basis::Checked);
+    assert!(matches!(evaluate(&a, &o), OracleVerdict::Unknown(_)));
+    let c = Assertion::Contains {
+        subject: Operand::Str("hello world".into()),
+        item: Operand::Str("world".into()),
+    };
+    assert_eq!(evaluate(&c, &o), OracleVerdict::Holds);
+}

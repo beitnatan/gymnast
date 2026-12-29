@@ -282,6 +282,9 @@ fn operand_value(o: &Operand, obs: &Observation) -> Result<Sexpr, UnsupportedRea
             if obs.basis == Basis::Symbolic {
                 return Err(UnsupportedReason::UninterpretedPredicate);
             }
+            if !is_ground(&obs.result) {
+                return Err(UnsupportedReason::UninterpretedPredicate);
+            }
             Ok(obs.result.clone())
         }
         // Names and free expressions are not bound by an Observation.
@@ -299,13 +302,54 @@ fn pair_values(
     Ok((x, y))
 }
 
-/// Q3 (OPEN QUESTION, design note D3): the meaning of `equivalent` /
-/// `contains_equivalent` is not pinned. PROVISIONAL: canonical-print
-/// equality (`Sexpr::print`). It is NOT insensitive to generated
-/// id/version fields, so this may produce false `Fails`; verdicts that
-/// rest on it are not final until Q3 is decided.
-fn equivalent_values(a: &Sexpr, b: &Sexpr) -> bool {
-    a.print() == b.print()
+/// A record is a non-empty list of `(field value)` pairs.
+fn record_fields(x: &Sexpr) -> Option<Vec<(&str, &Sexpr)>> {
+    let Sexpr::List(items) = x else { return None };
+    if items.is_empty() {
+        return None;
+    }
+    items
+        .iter()
+        .map(|i| match i {
+            Sexpr::List(p) if p.len() == 2 => match &p[0] {
+                Sexpr::Sym(k) => Some((k.as_str(), &p[1])),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+/// Ground data: literals, `nil`/`t`, and lists of ground data. Any other
+/// symbol is a name bound by a generator, actor or `given` (design note
+/// D7) and is not data. Record field names are not values.
+pub fn is_ground(x: &Sexpr) -> bool {
+    match x {
+        Sexpr::Int(_) | Sexpr::Str(_) => true,
+        Sexpr::Sym(s) => s == "nil" || s == "t",
+        Sexpr::List(xs) => match record_fields(x) {
+            Some(fs) => fs.iter().all(|(_, v)| is_ground(v)),
+            None => xs.iter().all(is_ground),
+        },
+    }
+}
+
+/// Design note D3 (Q3, decided): `observed` is equivalent to `expected`
+/// iff `expected` is a ground, non-empty record and every field it has
+/// appears in `observed` with an equal value under `Sexpr::print`.
+/// Fields present only in `observed` (id, version, timestamps) are
+/// ignored; there is no field-name list. `None` means undecidable
+/// (non-record, empty or non-ground `expected`, non-record `observed`).
+pub fn equivalent_values(observed: &Sexpr, expected: &Sexpr) -> Option<bool> {
+    if !is_ground(expected) || !is_ground(observed) {
+        return None;
+    }
+    let want = record_fields(expected)?;
+    let have = record_fields(observed)?;
+    Some(want.iter().all(|(k, v)| {
+        have.iter()
+            .any(|(hk, hv)| hk == k && hv.print() == v.print())
+    }))
 }
 
 fn eval_outcome(assertion: &Assertion, obs: &Observation) -> OracleVerdict {
@@ -345,34 +389,51 @@ pub fn evaluate(assertion: &Assertion, obs: &Observation) -> OracleVerdict {
         Assertion::Succeeds | Assertion::FailsWith(_) => eval_outcome(assertion, obs),
         Assertion::Equivalent { left, right } => match pair_values(left, right, obs) {
             Err(v) => v,
-            Ok((a, b)) => {
-                if equivalent_values(&a, &b) {
-                    V::Holds
-                } else {
-                    fails(b, a)
-                }
-            }
+            Ok((a, b)) => match equivalent_values(&a, &b) {
+                Some(true) => V::Holds,
+                Some(false) => fails(b, a),
+                None => unknown(UnsupportedReason::NoReferenceBehavior),
+            },
         },
-        Assertion::Contains { subject, item } | Assertion::ContainsEquivalent { subject, item } => {
-            match pair_values(subject, item, obs) {
-                Err(v) => v,
-                Ok((s, i)) => match &s {
-                    Sexpr::List(xs) => {
-                        if xs.iter().any(|x| equivalent_values(x, &i)) {
-                            V::Holds
-                        } else {
-                            fails(i, s)
+        Assertion::ContainsEquivalent { subject, item } => match pair_values(subject, item, obs) {
+            Err(v) => v,
+            Ok((s, i)) => match &s {
+                Sexpr::List(xs) if is_ground(&s) && record_fields(&i).is_some() => {
+                    let mut decided = true;
+                    for x in xs {
+                        match equivalent_values(x, &i) {
+                            Some(true) => return V::Holds,
+                            Some(false) => {}
+                            None => decided = false,
                         }
                     }
-                    Sexpr::Str(h) => match &i {
-                        Sexpr::Str(n) if h.contains(n.as_str()) => V::Holds,
-                        Sexpr::Str(_) => fails(i, s),
-                        _ => unknown(UnsupportedReason::NoReferenceBehavior),
-                    },
+                    if decided {
+                        fails(i, s)
+                    } else {
+                        unknown(UnsupportedReason::NoReferenceBehavior)
+                    }
+                }
+                _ => unknown(UnsupportedReason::NoReferenceBehavior),
+            },
+        },
+        Assertion::Contains { subject, item } => match pair_values(subject, item, obs) {
+            Err(v) => v,
+            Ok((s, i)) => match &s {
+                Sexpr::List(xs) => {
+                    if xs.iter().any(|x| x.print() == i.print()) {
+                        V::Holds
+                    } else {
+                        fails(i, s)
+                    }
+                }
+                Sexpr::Str(h) => match &i {
+                    Sexpr::Str(n) if h.contains(n.as_str()) => V::Holds,
+                    Sexpr::Str(_) => fails(i, s),
                     _ => unknown(UnsupportedReason::NoReferenceBehavior),
                 },
-            }
-        }
+                _ => unknown(UnsupportedReason::NoReferenceBehavior),
+            },
+        },
         Assertion::Compare { op, lhs, rhs } => match pair_values(lhs, rhs, obs) {
             Err(v) => v,
             Ok((Sexpr::Int(a), Sexpr::Int(b))) => {
